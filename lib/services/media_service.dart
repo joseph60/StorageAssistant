@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:image_picker/image_picker.dart';
@@ -21,6 +22,13 @@ class MediaService {
   final ImagePicker _imagePicker = ImagePicker();
   final Uuid _uuid = const Uuid();
   GlobalKey<NavigatorState>? navigatorKey;
+
+  /// 原生相册选择 channel（MainActivity 端实现）。
+  /// 用 EXTRA_INITIAL_URI 预设文档选择器初始位置为"媒体图片"，使华为 documentsui
+  /// 直接落"图库"标签；原生端已用 AtomicBoolean 防 onActivityResult 二次派发，
+  /// 不会再触发 MethodChannel.Result "Reply already submitted" 崩溃。
+  static const MethodChannel _pickChannel =
+      MethodChannel('com.example/storage_assistant/pick_image');
 
   Future<String> get _mediaDirectory async {
     final appDir = await getApplicationDocumentsDirectory();
@@ -60,20 +68,41 @@ class MediaService {
 
   Future<MediaRecord?> pickImage(MediaSource source) async {
     try {
-      final XFile? pickedFile = await _imagePicker.pickImage(
-        source: source == MediaSource.camera
-            ? ImageSource.camera
-            : ImageSource.gallery,
-        imageQuality: 80,
-        maxWidth: 1920,
-        maxHeight: 1080,
-      );
+      final String? pickedPath;
+      if (source == MediaSource.camera) {
+        final pickedFile = await _imagePicker.pickImage(
+          source: ImageSource.camera,
+          imageQuality: 80,
+          maxWidth: 1920,
+          maxHeight: 1080,
+        );
+        pickedPath = pickedFile?.path;
+      } else {
+        // 相册：走原生 channel（ACTION_PICK 直达系统图库，绕开华为 documentsui
+        // 落"下载内容"的坑），原生不可用时回退 image_picker。
+        pickedPath = await _pickFromNativeOrFallback();
+      }
 
-      if (pickedFile == null) return null;
+      if (pickedPath == null) return null;
 
-      return await saveImage(pickedFile.path);
+      return await saveImage(pickedPath);
     } catch (e) {
       return null;
+    }
+  }
+
+  /// 相册选图：优先原生 channel（API 33+ 系统 PhotoPicker，API 31/32 ACTION_PICK
+  /// 直达图库；均绕开 documentsui 的"下载内容"入口），原生不可用时回退 image_picker。
+  /// 取消→null。
+  Future<String?> _pickFromNativeOrFallback() async {
+    try {
+      final nativePath = await _pickFromNativeGallery();
+      // nativePath==null 是用户取消（原生端已区分取消 vs 选图，取消不回退避免二次弹）
+      if (nativePath != null) return nativePath;
+      return null;
+    } on MissingPluginException {
+      // 原生 channel 不存在（如 iOS / Web）→ 回退 image_picker
+      return _pickFromImagePicker();
     }
   }
 
@@ -152,6 +181,64 @@ class MediaService {
     } catch (e) {
       return null;
     }
+  }
+
+  /// 从相册选一张图，缩放到原图的 [scale]（默认 0.25 = 25%）后存本地。
+  /// 用于容器附图等"小图"场景。返回存好的本地文件路径（MediaRecord.filePath），
+  /// 选图取消或失败返回 null。
+  ///
+  /// 选图走 `_pickFromNativeOrFallback`（原生 channel 直达图库，回退 image_picker），
+  /// 与物品附图选图同一条路，保证两处都直达相册而非"下载内容"。
+  Future<String?> pickAndCompressImage(double scale) async {
+    final sourcePath = await _pickFromNativeOrFallback();
+    if (sourcePath == null) return null;
+
+    try {
+      final imageDir = await _getImageDirectory();
+      final fileName = await _generateUuidFileName('jpg');
+      final destPath = '$imageDir/$fileName';
+
+      final bytes = await File(sourcePath).readAsBytes();
+      final image = img.decodeImage(bytes);
+      if (image == null) return null;
+
+      final newW = (image.width * scale).round().clamp(1, 4096);
+      final newH = (image.height * scale).round().clamp(1, 4096);
+      final scaled = img.copyResize(image, width: newW, height: newH);
+      final compressed = img.encodeJpg(scaled, quality: 80);
+
+      await File(destPath).writeAsBytes(compressed);
+      return destPath;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// 原生相册选图（MainActivity MethodChannel，EXTRA_INITIAL_URI 预设图库）。
+  /// 选中→本地文件路径；取消→null；channel 不存在→抛 MissingPluginException。
+  Future<String?> _pickFromNativeGallery() async {
+    return await _pickChannel.invokeMethod<String>('pickFromGallery');
+  }
+
+  /// 回退：image_picker 选图（华为上可能进"下载内容"，但能选到图）。
+  Future<String?> _pickFromImagePicker() async {
+    try {
+      final picked = await _imagePicker.pickImage(source: ImageSource.gallery);
+      return picked?.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 删除一个本地媒体文件（容器换图/删图时清理旧附图）。
+  Future<void> deleteFile(String? path) async {
+    if (path == null) return;
+    try {
+      final f = File(path);
+      if (await f.exists()) {
+        await f.delete();
+      }
+    } catch (_) {}
   }
 
   Future<MediaRecord?> saveVideo(String sourcePath) async {
