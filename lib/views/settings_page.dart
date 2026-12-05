@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../../data/data_manager.dart';
+import '../data/app_data_manager.dart';
 import 'home_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -14,7 +14,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  final DataManager _dataManager = DataManager();
+  final AppDataManager _dataManager = AppDataManager();
   String _storageSize = '0 B';
   bool _isLoading = false;
 

@@ -9,6 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # 共享底座（容器/物品/类别/履历/设备识别/数据库/NFC）
+  storage_core:
+    path: shared/storage_core
   nfc_manager: ^3.3.0
   
   # Database
@@ -37,6 +40,13 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  # 测试：轻量 mock
+  mocktail: ^1.0.3
+  # 说明：sqflite_common_ffi（in-memory SQLite，DB 测试用）会触发 sqlite3 的
+  #       原生 asset 下载（含 arm64.android 的 .so），连不上 GitHub 时会让
+  #       `flutter run`/`flutter build`（app 构建）失败。部署到真机前请注释掉
+  #       本行；本地跑 DB 单测时再取消注释。见 docs/开发日志-2026-07-15.md。
+  # sqflite_common_ffi: ^2.3.0
 
 flutter:
   uses-material-design: true

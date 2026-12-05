@@ -16,6 +16,8 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # 无网部署时：DB 测试（依赖 sqflite_common_ffi）暂移出 test/ 保留在此，不参与分析
+    - test_disabled/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
