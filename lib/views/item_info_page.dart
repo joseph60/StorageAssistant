@@ -2,9 +2,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:intl/intl.dart';
-import '../data/data_manager.dart';
-import '../models/item_record.dart';
+import '../data/app_data_manager.dart';
+import 'package:storage_core/storage_core.dart' hide Container;
+import 'package:storage_core/storage_core.dart' as domain;
 import '../services/media_service.dart';
+import 'item_history_page.dart';
 
 enum ItemInfoMode { add, view, edit, remove }
 
@@ -13,12 +15,14 @@ class ItemInfoPage extends StatefulWidget {
   final ItemInfoMode initialMode;
   final String tagId;
   final String tagName;
+  final String? categoryId; // 新增：所属类别
   const ItemInfoPage({
     super.key,
     this.itemData,
     required this.initialMode,
     required this.tagId,
     required this.tagName,
+    this.categoryId,
   });
   @override
   State<ItemInfoPage> createState() => _ItemInfoPageState();
@@ -26,7 +30,7 @@ class ItemInfoPage extends StatefulWidget {
 
 class _ItemInfoPageState extends State<ItemInfoPage> {
   late ItemInfoMode _mode;
-  final DataManager _dataManager = DataManager();
+  final AppDataManager _dataManager = AppDataManager();
   final MediaService _mediaService = MediaService();
   late TextEditingController _nameController;
   late TextEditingController _remarkController;
@@ -34,6 +38,13 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
   bool _isOperating = false;
   String? _imagePath;
   String? _videoPath;
+  DateTime? _expireDate; // 失效日期（可为空）
+
+  // 物品类别
+  List<domain.Category> _categories = [];
+  String? _categoryId; // 当前选中的类别 id，未选 = 杂物
+  // 容器锁定的类型（null = 未锁定，可存任意类型）
+  String? _lockedCategoryId;
 
   // 新增：物品列表和当前索引
   List<Map<String, dynamic>> _items = [];
@@ -55,10 +66,66 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
         TextEditingController(text: widget.itemData?['remark'] ?? '');
     _imagePath = widget.itemData?['imagePath'];
     _videoPath = widget.itemData?['videoPath'];
+    final rawExpire = widget.itemData?['expireDate'];
+    _expireDate = rawExpire == null ? null : DateTime.parse(rawExpire as String);
     _currentItemData = widget.itemData;
+
+    // 初始化类别：优先取当前物品已存的类别（编辑/查看），否则用传入的，
+    // 都没有则加载后默认"杂物"
+    _categoryId =
+        (widget.itemData?['categoryId'] as String?) ?? widget.categoryId;
+
+    // 加载类别列表（供下拉选择）
+    _loadCategories();
+
+    // 加载容器锁定类型（决定下拉可选范围 + 新增时强制选中）
+    _loadLockedCategory();
 
     // 加载物品列表并设置当前索引
     _loadItemsAndSetIndex();
+  }
+
+  Future<void> _loadLockedCategory() async {
+    final locked =
+        await _dataManager.getContainerLockedCategory(widget.tagId);
+    if (!mounted) return;
+    setState(() {
+      _lockedCategoryId = locked;
+      // 已锁定：新增模式下强制当前选中为锁定类别（用户不能偏离）
+      if (_mode == ItemInfoMode.add && locked != null) {
+        _categoryId = locked;
+      }
+    });
+  }
+
+  Future<void> _loadCategories() async {
+    final cats = await _dataManager.categoryRepository.getAll();
+    if (mounted) {
+      setState(() {
+        _categories = cats;
+        // 若未选类别且列表里有"杂物"，默认选中它
+        _categoryId ??= _findMiscCategoryId(cats);
+      });
+    }
+  }
+
+  /// 找"杂物"类别 id（找不到则返回 null，表示真正未分类）
+  String? _findMiscCategoryId(List<domain.Category> cats) {
+    for (final c in cats) {
+      if (c.id == 'preset_misc' || c.name == '杂物') {
+        return c.id;
+      }
+    }
+    return null;
+  }
+
+  /// 类别 id → 名称（查不到回退 null 显示"杂物"，未找到则显示 id）。
+  String _categoryNameById(String? id) {
+    if (id == null) return '杂物';
+    for (final c in _categories) {
+      if (c.id == id) return c.name;
+    }
+    return id == 'preset_misc' ? '杂物' : id;
   }
 
   @override
@@ -70,9 +137,12 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
 
   void _loadItemsAndSetIndex() async {
     if (_mode == ItemInfoMode.view && widget.itemData != null) {
-      // 获取当前标签下的所有物品
-      final itemRecords = await _dataManager.getItemsByTag(widget.tagId);
-      _items = itemRecords.map((record) => record.toMap()).toList();
+      // 获取当前容器下的所有物品
+      final itemRecords =
+          await _dataManager.getItemsByContainer(widget.tagId);
+      _items = itemRecords
+          .map((record) => _dataManager.itemToMap(record))
+          .toList();
 
       // 找到当前物品在列表中的索引
       final currentItemId = widget.itemData!['id'];
@@ -150,6 +220,9 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
     _remarkController.text = item['remark'] ?? '';
     _imagePath = item['imagePath'];
     _videoPath = item['videoPath'];
+    _categoryId = item['categoryId'] as String?;
+    final rawExpire = item['expireDate'];
+    _expireDate = rawExpire == null ? null : DateTime.parse(rawExpire as String);
   }
 
   void _onCancel() => Navigator.pop(context, null);
@@ -202,6 +275,137 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
     );
   }
 
+  /// 类别下拉：
+  /// - 容器未锁定（_lockedCategoryId == null）→ 全部类别可选 + "不选（默认杂物）"
+  /// - 容器已锁定 → 只显示锁定类别，且不可改（onChanged 拦截 + 提示）
+  Widget _buildCategoryDropdown() {
+    final sortedCategories = List<domain.Category>.from(_categories)
+      ..sort((a, b) {
+        if (a.id == 'preset_misc' || a.name == '杂物') return -1;
+        if (b.id == 'preset_misc' || b.name == '杂物') return 1;
+        return a.name.compareTo(b.name);
+      });
+
+    // 已锁定：下拉只显示锁定类别，且禁止更改
+    if (_lockedCategoryId != null) {
+      final lockedName =
+          sortedCategories.firstWhere(
+                (c) => c.id == _lockedCategoryId,
+                orElse: () => domain.Category(
+                      id: _lockedCategoryId!,
+                      name: _lockedCategoryId!,
+                      isBuiltin: false,
+                      hasActions: false,
+                      createdAt: DateTime.now(),
+                    ),
+              ).name;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _lockedCategoryId,
+            isExpanded: true,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            items: [
+              DropdownMenuItem(
+                value: _lockedCategoryId,
+                child: Text('已锁定：$lockedName'),
+              ),
+            ],
+            onChanged: null, // 不可更改
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '此容器只能存放「$lockedName」物品，取出全部物品后可重新存放其他类型',
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+        ],
+      );
+    }
+
+    // 未锁定：正常下拉
+    return DropdownButtonFormField<String>(
+      initialValue: _categoryId,
+      isExpanded: true,
+      decoration: const InputDecoration(border: OutlineInputBorder()),
+      hint: const Text('选择类别（可选，默认杂物）'),
+      items: [
+        const DropdownMenuItem(value: null, child: Text('不选（默认杂物）')),
+        ...sortedCategories
+            .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))),
+      ],
+      onChanged: (v) => setState(() => _categoryId = v),
+      dropdownColor: Colors.white,
+    );
+  }
+
+  /// 失效日期编辑器（新增/修改模式）：点选日期 + 清除。
+  Widget _buildExpireDateEditor() {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              final now = DateTime.now();
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _expireDate ?? now,
+                firstDate: DateTime(now.year - 5),
+                lastDate: DateTime(now.year + 10),
+                helpText: '选择失效日期',
+                cancelText: '取消',
+                confirmText: '确定',
+              );
+              if (picked != null && mounted) {
+                // 归一化到当日 00:00，避免时间部分混入
+                setState(() => _expireDate = DateTime(
+                    picked.year, picked.month, picked.day));
+              }
+            },
+            icon: const Icon(Icons.calendar_month, size: 18),
+            label: Text(_expireDate == null
+                ? '选择日期'
+                : _formatDate(_expireDate!)),
+          ),
+        ),
+        if (_expireDate != null) ...[
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: '清除',
+            onPressed: () => setState(() => _expireDate = null),
+            icon: const Icon(Icons.clear, color: Colors.red, size: 20),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 日期格式化为 yyyy-MM-dd。
+  String _formatDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  /// 是否已过期（失效日期早于今天）。
+  bool _isExpired(DateTime d) {
+    final today = DateTime(DateTime.now().year, DateTime.now().month,
+        DateTime.now().day);
+    return DateTime(d.year, d.month, d.day).isBefore(today);
+  }
+
+  /// 实际保存的类别 id：未选（null）时回退到"杂物"。
+  String? get _effectiveCategoryId {
+    if (_categoryId != null) return _categoryId;
+    return _findMiscCategoryId(_categories);
+  }
+
+  /// 当前选中/已有类别的显示名（用于查看/取出画面只读展示）。
+  /// 未分类或类别已删除时显示"未分类"。
+  String get _categoryDisplayName {
+    if (_categoryId == null) return '未分类';
+    for (final c in _categories) {
+      if (c.id == _categoryId) return c.name;
+    }
+    return '未分类';
+  }
+
   Future<void> _onSave({bool fromPickImage = false}) async {
     if (_isOperating) return;
 
@@ -233,11 +437,13 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
       if (_mode == ItemInfoMode.add) {
         print('创建新物品');
         await _dataManager.createItem(
+          containerId: widget.tagId,
           itemName: itemName,
           remark: _remarkController.text.trim(),
           imagePath: _imagePath,
           videoPath: _videoPath,
-          tagId: widget.tagId,
+          categoryId: _effectiveCategoryId,
+          expireDate: _expireDate,
         );
         print('创建物品成功');
       } else if (_mode == ItemInfoMode.edit) {
@@ -248,13 +454,15 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
               ? DateTime.parse(_currentItemData!['createdAt'])
               : _currentItemData!['createdAt'];
 
-          final itemRecord = ItemRecord(
+          final itemRecord = Item(
             id: _currentItemData!['id'],
-            itemName: itemName,
+            containerId: widget.tagId,
+            name: itemName,
             remark: _remarkController.text.trim(),
             imagePath: _imagePath,
             videoPath: _videoPath,
-            tagId: widget.tagId,
+            categoryId: _effectiveCategoryId,
+            expireDate: _expireDate,
             createdAt: createdAt,
             updatedAt: DateTime.now(),
           );
@@ -277,6 +485,20 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
             _videoPath = null;
           });
         }
+      }
+    } on ContainerTypeMismatch catch (e) {
+      // 容器类型不符（已锁定且新物品类别不匹配）
+      final requested = _effectiveCategoryId;
+      final requestedName = _categoryNameById(requested);
+      final lockedName = _categoryNameById(_lockedCategoryId);
+      if (mounted) {
+        status.value = '类型不符';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '此容器只能存放「$lockedName」物品，不能存入「$requestedName」'),
+          ),
+        );
       }
     } catch (e) {
       print('保存失败错误：$e');
@@ -366,6 +588,69 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
                                   : null,
                             ),
                           ),
+                          const SizedBox(height: 16),
+                          // 物品类别（仅新增/修改模式）
+                          if (_mode == ItemInfoMode.add ||
+                              _mode == ItemInfoMode.edit) ...[
+                            const Text('物品类别',
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            _buildCategoryDropdown(),
+                            const SizedBox(height: 16),
+                          ],
+                          // 物品类别（查看/取出模式：只读显示）
+                          if (_mode == ItemInfoMode.view ||
+                              _mode == ItemInfoMode.remove) ...[
+                            Row(
+                              children: [
+                                const Text('物品类别：',
+                                    style: TextStyle(fontSize: 14)),
+                                Text(
+                                  _categoryDisplayName,
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      color: Colors.blueGrey,
+                                      fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          // 失效日期（新增/修改：可编辑；查看/取出：只读）
+                          const Text('失效日期',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 8),
+                          if (_mode == ItemInfoMode.add ||
+                              _mode == ItemInfoMode.edit)
+                            _buildExpireDateEditor()
+                          else
+                            Row(
+                              children: [
+                                const Icon(Icons.event,
+                                    size: 16, color: Colors.blueGrey),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _expireDate == null
+                                      ? '未设置'
+                                      : _formatDate(_expireDate!),
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      color: Colors.blueGrey,
+                                      fontWeight: FontWeight.w500),
+                                ),
+                                if (_expireDate != null &&
+                                    _isExpired(_expireDate!)) ...[
+                                  const SizedBox(width: 8),
+                                  const Text('已过期',
+                                      style: TextStyle(
+                                          fontSize: 14,
+                                          color: Colors.red)),
+                                ],
+                              ],
+                            ),
                           const SizedBox(height: 16),
                           const Text('物品图像',
                               style: TextStyle(
@@ -571,6 +856,42 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
                         ),
                       ],
                       if (_mode == ItemInfoMode.view) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _isOperating
+                                ? null
+                                : () {
+                                    // 查看履历
+                                    final itemId =
+                                        _currentItemData?['id'] as String?;
+                                    if (itemId != null) {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              ItemHistoryPage(
+                                            itemId: itemId,
+                                            itemName:
+                                                widget.itemData?['name'] ??
+                                                    widget
+                                                        .itemData?['itemName'] ??
+                                                    '',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              backgroundColor: Colors.purple,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.history, size: 18),
+                            label: const Text('履历',
+                                style: TextStyle(fontSize: 14)),
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: ElevatedButton.icon(

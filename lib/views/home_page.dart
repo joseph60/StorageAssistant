@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:nfc_manager/nfc_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'dart:io';
-import '../services/nfc_service.dart';
-import '../data/data_manager.dart';
+import 'package:storage_core/storage_core.dart' hide Container;
+import '../data/app_data_manager.dart';
 import 'item_info_page.dart';
 import 'settings_page.dart';
 import 'container_list_page.dart';
+import 'search_page.dart';
+import 'category_page.dart';
 
 class HomePage extends StatefulWidget {
   final String? containerId;
@@ -18,7 +20,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
-  final DataManager _dataManager = DataManager();
+  final AppDataManager _dataManager = AppDataManager();
   final NfcService _nfcService = NfcService();
 
   ValueNotifier<dynamic> result = ValueNotifier(null);
@@ -44,11 +46,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _initializeWithContainerId(String containerId) async {
     status.value = '加载容器...';
 
-    final existingTag = await _dataManager.getTagByTagId(containerId);
+    final existingContainer =
+        await _dataManager.getContainerByRawId(containerId);
 
-    if (existingTag != null) {
+    if (existingContainer != null) {
       _currentTagId = containerId;
-      _currentTagName = existingTag.tagName;
+      _currentTagName = existingContainer.name;
       await _updateUIWithItems(containerId);
     } else {
       status.value = '容器不存在';
@@ -99,56 +102,94 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _handleTag(NfcTag tag) async {
     status.value = '正在读取...';
 
-    // 使用标签的真实 ID，不立即停止会话
-    final tagId = _nfcService.getTagId(tag);
+    final rawId = _nfcService.getTagId(tag);
 
-    final existingTag = await _dataManager.getTagByTagId(tagId);
+    final existing = await _dataManager.getContainerByRawId(rawId);
 
-    if (existingTag != null) {
-      _currentTagId = tagId;
-      _currentTagName = existingTag.tagName;
-      await _updateUIWithItems(tagId);
+    if (existing != null) {
+      _currentTagId = rawId;
+      _currentTagName = existing.name;
+      await _updateUIWithItems(rawId);
     } else {
-      final inputController = TextEditingController();
-      final enteredName = await showDialog<String>(
+      final nameCtrl = TextEditingController();
+      final locationCtrl = TextEditingController();
+      final result = await showDialog<_NewContainerResult>(
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          title: const Text('新标签'),
-          content: TextField(
-            controller: inputController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: '请输入标签名称',
-              hintText: '例如：厨房、客厅',
-            ),
+          title: const Text('新容器'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '容器名称',
+                  hintText: '例如：厨房、客厅、阳台',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: locationCtrl,
+                decoration: const InputDecoration(
+                  labelText: '位置（可选）',
+                  hintText: '例如：客厅沙发旁',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, null),
+              onPressed: () => Navigator.pop(context, _NewContainerResult()),
               child: const Text('取消'),
             ),
             ElevatedButton(
-              onPressed: () =>
-                  Navigator.pop(context, inputController.text.trim()),
+              onPressed: () => Navigator.pop(
+                context,
+                _NewContainerResult(
+                  name: nameCtrl.text.trim(),
+                  location: locationCtrl.text.trim(),
+                ),
+              ),
               child: const Text('确定'),
             ),
           ],
         ),
       );
 
-      if (enteredName != null && enteredName.isNotEmpty) {
-        await _dataManager.createTag(tagId, enteredName);
-        _currentTagId = tagId;
-        _currentTagName = enteredName;
-        await _updateUIWithItems(tagId);
+      if (result != null && result.name != null && result.name!.isNotEmpty) {
+        final created = await _dataManager.getOrCreateContainer(
+          rawId,
+          result.name!,
+          location: (result.location != null && result.location!.isNotEmpty)
+              ? result.location
+              : null,
+        );
+        _currentTagId = rawId;
+        _currentTagName = created.name;
+        await _updateUIWithItems(rawId);
       }
     }
   }
 
   Future<void> _updateUIWithItems(String tagId) async {
-    final items = await _dataManager.getItemsByTag(tagId);
-    final itemsMap = items.map((item) => _dataManager.itemToMap(item)).toList();
+    final items = await _dataManager.getItemsByContainer(tagId);
+    final itemsMap = items
+        .map((item) => {
+              'id': item.id,
+              'tagId': item.containerId,
+              'itemName': item.name,
+              'imagePath': item.imagePath,
+              'videoPath': item.videoPath,
+              'remark': item.remark,
+              'categoryId': item.categoryId,
+              'attrValues': item.attrValues,
+              'expireDate': item.expireDate?.toIso8601String(),
+              'createdAt': item.createdAt.toIso8601String(),
+              'updatedAt': item.updatedAt.toIso8601String(),
+            })
+        .toList();
 
     result.value = {
       'tagId': tagId,
@@ -221,8 +262,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _refreshItems() async {
     if (_currentTagId == null) return;
 
-    final items = await _dataManager.getItemsByTag(_currentTagId!);
-    final itemsMap = items.map((item) => _dataManager.itemToMap(item)).toList();
+    final items = await _dataManager.getItemsByContainer(_currentTagId!);
+    final itemsMap = items
+        .map((item) => {
+              'id': item.id,
+              'tagId': item.containerId,
+              'itemName': item.name,
+              'imagePath': item.imagePath,
+              'videoPath': item.videoPath,
+              'remark': item.remark,
+              'categoryId': item.categoryId,
+              'attrValues': item.attrValues,
+              'expireDate': item.expireDate?.toIso8601String(),
+              'createdAt': item.createdAt.toIso8601String(),
+              'updatedAt': item.updatedAt.toIso8601String(),
+            })
+        .toList();
     result.value = {
       'tagId': _currentTagId,
       'tagName': _currentTagName,
@@ -232,7 +287,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (items.isEmpty) {
       status.value = '没有存放记录';
     } else {
-      status.value = '共存放${items.length}件物品';
+      status.value = '共存放 ${items.length} 件物品';
     }
 
     setState(() {
@@ -285,7 +340,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
 
     if (confirmed == true) {
-      await _dataManager.deleteItemsByTag(_currentTagId!);
+      await _dataManager.deleteItemsByContainer(_currentTagId!);
       _refreshItems();
     }
   }
@@ -297,6 +352,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         title: Text(_currentTagName ?? '收纳小助手'),
         centerTitle: true,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.search),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const SearchPage()),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.category),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (context) => const CategoryPage()),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.list),
             onPressed: () {
@@ -577,4 +651,11 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
       ),
     );
   }
+}
+
+/// 新增容器弹窗的返回结果。
+class _NewContainerResult {
+  final String? name;
+  final String? location;
+  _NewContainerResult({this.name, this.location});
 }
