@@ -1,0 +1,7 @@
+analyzer:
+  exclude:
+    - build/**
+  language:
+    strict-casts: false
+    strict-inference: false
+include: package:flutter_lints/flutter.yaml

@@ -1,0 +1,17 @@
+name: storage_core
+description: 收纳/养护共享底座——容器、物品、类别、履历、设备识别（NFC）等纯数据与服务层，供收纳 app 与养护 app 共用。
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # 纯 Dart / 平台通道依赖（均为非 Flutter-widget 插件，可进本地包）
+  sqflite: ^2.3.0
+  path: ^1.8.3
+  path_provider: ^2.1.1
+  uuid: ^4.2.1
+  nfc_manager: ^3.3.0
