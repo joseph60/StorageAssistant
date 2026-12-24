@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../data/app_data_manager.dart';
 import 'package:storage_core/storage_core.dart' as domain;
+import 'package:storage_core/storage_core.dart' show PresetDomains;
 import 'home_page.dart';
 
 class ContainerListPage extends StatefulWidget {
@@ -143,6 +144,20 @@ class _ContainerListPageState extends State<ContainerListPage> {
                       size: 16, color: Colors.blueGrey),
                   const SizedBox(width: 4),
                   Text(_categoryDisplayName(container.categoryId)),
+                ],
+              ),
+              // 业务模块（锁定）
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.domain_add,
+                      size: 16, color: Colors.blueGrey),
+                  const SizedBox(width: 4),
+                  Text(
+                    container.domain == null
+                        ? '未锁定模块（可存任意模块）'
+                        : '模块：${PresetDomains.displayName(container.domain)}',
+                  ),
                 ],
               ),
             ],

@@ -9,6 +9,7 @@ export 'domain/models/container.dart';
 export 'domain/models/item.dart';
 export 'domain/models/category.dart';
 export 'domain/models/item_event.dart';
+export 'domain/models/domain.dart';
 
 // 数据层（仓储 + 迁移 + 门面）
 export 'data/container_repository.dart';

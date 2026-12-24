@@ -73,6 +73,7 @@ class _SearchPageState extends State<SearchPage> {
           tagId: item.containerId,
           tagName: '',
           categoryId: item.categoryId,
+          domain: item.domain,
         ),
       ),
     );

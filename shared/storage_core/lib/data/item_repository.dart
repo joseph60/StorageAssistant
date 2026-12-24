@@ -19,6 +19,7 @@ class ItemRepository {
     String? categoryId,
     Map<String, dynamic> attrValues = const {},
     DateTime? expireDate,
+    String? domain,
   }) async {
     // items 表外键指向 containers(rawId) 且开启 PRAGMA foreign_keys，
     // 插入前确保容器存在（幂等），与旧 DataManager.createItem 的
@@ -44,6 +45,7 @@ class ItemRepository {
       categoryId: categoryId,
       attrValues: attrValues,
       expireDate: expireDate,
+      domain: domain,
       createdAt: now,
       updatedAt: now,
     );
@@ -62,18 +64,32 @@ class ItemRepository {
 
   Future<Item?> getById(String id) => _db.getItemById(id);
 
-  Future<List<Item>> getByContainer(String containerId) =>
-      _db.getItemsByContainerId(containerId);
+  Future<List<Item>> getByContainer(
+    String containerId, {
+    Set<String>? domains,
+  }) =>
+      _db.getItemsByContainerId(containerId, domains: domains);
 
-  Future<List<Item>> getByCategory(String categoryId) =>
-      _db.getItemsByCategory(categoryId);
+  Future<List<Item>> getByCategory(
+    String categoryId, {
+    Set<String>? domains,
+  }) =>
+      _db.getItemsByCategory(categoryId, domains: domains);
+
+  Future<List<Item>> getAll({Set<String>? domains}) => _db.getAllItems(domains: domains);
 
   Future<List<Item>> search({
     String? nameLike,
     String? categoryId,
     String? containerId,
+    Set<String>? domains,
   }) =>
-      _db.searchItems(nameLike: nameLike, categoryId: categoryId, containerId: containerId);
+      _db.searchItems(
+        nameLike: nameLike,
+        categoryId: categoryId,
+        containerId: containerId,
+        domains: domains,
+      );
 
   Future<Item> update(Item item) async {
     final updated = item.copyWith(updatedAt: DateTime.now());

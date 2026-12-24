@@ -3,6 +3,7 @@ import 'package:nfc_manager/nfc_manager.dart';
 import '../domain/models/container.dart';
 import '../domain/models/item.dart';
 import '../domain/models/item_event.dart';
+import '../domain/models/domain.dart';
 import '../services/database_service.dart';
 import '../services/nfc_service.dart';
 import 'container_repository.dart';
@@ -23,14 +24,32 @@ class ContainerTypeMismatch implements Exception {
       '无法存入类别 $requestedCategory 的物品';
 }
 
+/// 往已锁定业务模块（domain）的容器存入不符模块物品时抛出。
+/// 粗粒度业务隔离：花盆容器锁 plant 域，不能混进日常杂物。
+class ContainerDomainMismatch implements Exception {
+  final Container container;
+  final String requestedDomain;
+  ContainerDomainMismatch({required this.container, required this.requestedDomain});
+  @override
+  String toString() =>
+      '容器「${container.name}」只能存放「${PresetDomains.displayName(container.domain)}」物品，'
+      '不能存入「${PresetDomains.displayName(requestedDomain)}」';
+}
+
 /// 数据层门面：统一 API，聚合各仓储（NFC / 容器 / 物品 / 类别 / 备份恢复）。
 ///
 /// 媒体相关能力（拍照/选图/视频压缩/孤儿清理/存储用量）依赖 Flutter，
 /// 因此**不在此包内**——由 app 侧的子类（如 AppDataManager）补全。
 /// 本类为普通可继承类：`NfcService`/`DatabaseService` 仍是各自全局单例，
 /// 多个 DataManager 实例共享同一份底层状态，行为一致。
+///
+/// [activeDomains]：本实例启用的业务模块集合（"激活域"）。所有"列出物品/容器"
+/// 的查询自动追加 `domain IN (activeDomains)` 过滤，实现"物理共享一份库、
+/// 逻辑上各模块隔离"。单模块 app 传 `{plant}`，组合 app 传 `{plant, storage}`。
+/// 缺省 = 全部模块（不隔离）。
 class DataManager {
-  DataManager() {
+  DataManager({Set<String>? activeDomains})
+      : _activeDomains = activeDomains {
     _containerRepo = ContainerRepository(_db);
     _itemRepo = ItemRepository(_db);
     _categoryRepo = CategoryRepository(_db);
@@ -38,10 +57,14 @@ class DataManager {
 
   final DatabaseService _db = DatabaseService();
   final NfcService _nfc = NfcService();
+  final Set<String>? _activeDomains; // null = 全部模块
 
   late final ContainerRepository _containerRepo;
   late final ItemRepository _itemRepo;
   late final CategoryRepository _categoryRepo;
+
+  /// 激活业务模块（null = 全部，不过滤）。
+  Set<String>? get activeDomains => _activeDomains;
 
   NfcService get nfcService => _nfc;
   CategoryRepository get categoryRepository => _categoryRepo;
@@ -120,11 +143,12 @@ class DataManager {
 
   // ── 物品 ──────────────────────────────────────────────────────────────────
 
-  /// 存入物品。附带"容器类型锁定"逻辑：
-  /// - 容器原先未锁定（categoryId==null）→ 本次存入后锁定为该物品类别
-  ///   （无类别物品回退"杂物" preset_misc）。
-  /// - 容器已锁定且本次类别与锁定类别不符 → 抛 [ContainerTypeMismatch]。
-  ///   UI 应在选类别阶段拦截，此处为最后防线（兜底程序化调用）。
+  /// 存入物品。附带"容器类型锁定" + "容器域锁定"逻辑：
+  /// - 细粒度：容器 categoryId 未锁定 → 锁为本次物品类别（无则"杂物"）；
+  ///   已锁定且不符 → 抛 [ContainerTypeMismatch]。
+  /// - 粗粒度（业务模块）：容器 domain 未锁定 → 锁为本次物品 domain
+  ///   （无则 PresetDomains.storage）；已锁定且不符 → 抛 [ContainerDomainMismatch]。
+  ///   UI 应在选模块/选类别阶段拦截，此处为最后防线（兜底程序化调用）。
   Future<Item> createItem({
     required String containerId,
     required String itemName,
@@ -134,14 +158,25 @@ class DataManager {
     String? categoryId,
     Map<String, dynamic> attrValues = const {},
     DateTime? expireDate,
+    String? domain,
   }) async {
     final container = await _containerRepo.getByRawId(containerId);
-    // 容器未锁定：取本次物品类别（无则杂物）作为新锁定值
+    // ── 细粒度：类别锁定 ──
     final effectiveCat = categoryId ?? PresetCategories.CAT_MISC_ID;
-    if (container?.categoryId != null && container!.categoryId != effectiveCat) {
+    if (container?.categoryId != null &&
+        container!.categoryId != effectiveCat) {
       throw ContainerTypeMismatch(
         container: container,
         requestedCategory: effectiveCat,
+      );
+    }
+    // ── 粗粒度：业务模块锁定 ──
+    final effectiveDomain = domain ?? PresetDomains.storage;
+    if (container?.domain != null &&
+        container!.domain != effectiveDomain) {
+      throw ContainerDomainMismatch(
+        container: container,
+        requestedDomain: effectiveDomain,
       );
     }
     final item = await _itemRepo.create(
@@ -153,15 +188,19 @@ class DataManager {
       categoryId: categoryId,
       attrValues: attrValues,
       expireDate: expireDate,
+      domain: domain,
     );
-    // 首次存入（容器原先未锁定）→ 锁容器类型
+    // 首次存入（容器原先未锁定）→ 锁容器类型 + 锁容器域
     if (container?.categoryId == null) {
       await _containerRepo.setCategoryId(containerId, effectiveCat);
+    }
+    if (container?.domain == null) {
+      await _containerRepo.setDomain(containerId, effectiveDomain);
     }
     return item;
   }
 
-  /// 删除物品（取出 / 删除）。若容器因此清空（无剩余物品），自动解锁类型。
+  /// 删除物品（取出 / 删除）。若容器因此清空（无剩余物品），自动解锁类型 + 解锁域。
   Future<void> deleteItem(String id) async {
     final item = await _itemRepo.getById(id);
     await _itemRepo.delete(id);
@@ -170,33 +209,48 @@ class DataManager {
     }
   }
 
-  /// 批量删除容器下所有物品（"清空"按钮）。清空后解锁容器类型。
+  /// 批量删除容器下所有物品（"清空"按钮）。清空后解锁容器类型 + 域。
   Future<void> deleteItemsByContainer(String containerId) async {
     await _itemRepo.deleteAllInContainer(containerId);
     await _maybeUnlockContainer(containerId);
   }
 
-  /// 容器清空后解锁类型（categoryId 置 null）。
+  /// 容器清空后解锁（categoryId 与 domain 均置 null）。
   Future<void> _maybeUnlockContainer(String containerId) async {
     final remaining = await _db.countItemsInContainer(containerId);
     if (remaining == 0) {
       await _containerRepo.setCategoryId(containerId, null);
+      await _containerRepo.setDomain(containerId, null);
     }
   }
 
   Future<Item?> getItem(String id) => _itemRepo.getById(id);
 
   Future<List<Item>> getItemsByContainer(String containerId) =>
-      _itemRepo.getByContainer(containerId);
+      _itemRepo.getByContainer(containerId, domains: _activeDomains);
 
   Future<List<Item>> searchItems({
     String? nameLike,
     String? categoryId,
     String? containerId,
   }) =>
-      _itemRepo.search(nameLike: nameLike, categoryId: categoryId, containerId: containerId);
+      _itemRepo.search(
+        nameLike: nameLike,
+        categoryId: categoryId,
+        containerId: containerId,
+        domains: _activeDomains,
+      );
+
+  Future<List<Item>> getItemsByCategory(String categoryId) =>
+      _itemRepo.getByCategory(categoryId, domains: _activeDomains);
+
+  Future<List<Item>> getAllItems() => _itemRepo.getAll(domains: _activeDomains);
 
   Future<Item> updateItem(Item item) => _itemRepo.update(item);
+
+  /// 获取容器锁定的业务模块（domain）；未锁定 / 容器不存在 → null。
+  Future<String?> getContainerLockedDomain(String rawId) async =>
+      (await _containerRepo.getByRawId(rawId))?.domain;
 
   Future<void> moveItem(String itemId, String fromId, String toId) =>
       _itemRepo.moveItem(itemId, fromId, toId);
@@ -251,6 +305,7 @@ class DataManager {
         'remark': item.remark,
         'categoryId': item.categoryId,
         'attrValues': item.attrValues,
+        'domain': item.domain,
         'expireDate': item.expireDate?.toIso8601String(),
         'createdAt': item.createdAt.toIso8601String(),
         'updatedAt': item.updatedAt.toIso8601String(),

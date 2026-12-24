@@ -2,6 +2,9 @@
 ///
 /// attrValues: paramFieldId → 用户填的值（Map 或字符串），
 /// 不同类别物品存不同属性（如花草存「肥料种类」，杂物存空）。
+///
+/// [domain]：业务模块归属（plant/storage/tool/misc，见 [PresetDomains]），
+/// 与 [categoryId] 正交——domain 是粗粒度业务面，categoryId 是细分类属性。
 class Item {
   final String? id;
   final String containerId; // 容器 rawId
@@ -11,6 +14,7 @@ class Item {
   final String? remark;
   final String? categoryId; // 所属类别（可空 = 未分类）
   final Map<String, dynamic> attrValues; // 属性值，key 为 ParamField.id
+  final String? domain; // 业务模块（可空 = 未分域，按 PresetDomains.misc 处理）
   final DateTime? expireDate; // 失效日期（可空）
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -24,6 +28,7 @@ class Item {
     this.remark,
     this.categoryId,
     this.attrValues = const {},
+    this.domain,
     this.expireDate,
     required this.createdAt,
     required this.updatedAt,
@@ -38,6 +43,7 @@ class Item {
         'remark': remark,
         'categoryId': categoryId,
         'attrValues': attrValues,
+        'domain': domain,
         'expireDate': expireDate?.toIso8601String(),
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
@@ -52,6 +58,7 @@ class Item {
         remark: map['remark'] as String?,
         categoryId: map['categoryId'] as String?,
         attrValues: (map['attrValues'] as Map<String, dynamic>?) ?? {},
+        domain: map['domain'] as String?,
         expireDate:
             map['expireDate'] == null ? null : DateTime.parse(map['expireDate'] as String),
         createdAt: DateTime.parse(map['createdAt'] as String),
@@ -70,6 +77,8 @@ class Item {
     String? categoryId,
     bool clearCategoryId = false,
     Map<String, dynamic>? attrValues,
+    String? domain,
+    bool clearDomain = false,
     DateTime? expireDate,
     bool clearExpireDate = false,
     DateTime? createdAt,
@@ -84,6 +93,7 @@ class Item {
       remark: remark ?? this.remark,
       categoryId: clearCategoryId ? null : (categoryId ?? this.categoryId),
       attrValues: attrValues ?? this.attrValues,
+      domain: clearDomain ? null : (domain ?? this.domain),
       expireDate: clearExpireDate ? null : (expireDate ?? this.expireDate),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,

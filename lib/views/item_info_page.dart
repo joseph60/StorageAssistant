@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../data/app_data_manager.dart';
 import 'package:storage_core/storage_core.dart' hide Container;
 import 'package:storage_core/storage_core.dart' as domain;
+import 'package:storage_core/storage_core.dart' show PresetDomains;
 import '../services/media_service.dart';
 import 'item_history_page.dart';
 
@@ -16,6 +17,7 @@ class ItemInfoPage extends StatefulWidget {
   final String tagId;
   final String tagName;
   final String? categoryId; // 新增：所属类别
+  final String? domain; // 新增：业务模块
   const ItemInfoPage({
     super.key,
     this.itemData,
@@ -23,6 +25,7 @@ class ItemInfoPage extends StatefulWidget {
     required this.tagId,
     required this.tagName,
     this.categoryId,
+    this.domain,
   });
   @override
   State<ItemInfoPage> createState() => _ItemInfoPageState();
@@ -45,6 +48,10 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
   String? _categoryId; // 当前选中的类别 id，未选 = 杂物
   // 容器锁定的类型（null = 未锁定，可存任意类型）
   String? _lockedCategoryId;
+
+  // 业务模块（domain）：物品自身所属 + 容器锁定的模块
+  String? _itemDomain; // 当前物品的 domain（新增/编辑时可选，查看/取出只读）
+  String? _lockedDomain; // 容器锁定的 domain（null = 未锁定）
 
   // 新增：物品列表和当前索引
   List<Map<String, dynamic>> _items = [];
@@ -75,14 +82,34 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
     _categoryId =
         (widget.itemData?['categoryId'] as String?) ?? widget.categoryId;
 
+    // 初始化业务模块（domain）：优先当前物品，否则传入的，无则默认 storage
+    _itemDomain =
+        (widget.itemData?['domain'] as String?) ?? widget.domain;
+
     // 加载类别列表（供下拉选择）
     _loadCategories();
 
     // 加载容器锁定类型（决定下拉可选范围 + 新增时强制选中）
     _loadLockedCategory();
 
+    // 加载容器锁定的业务模块（决定可选模块范围）
+    _loadLockedDomain();
+
     // 加载物品列表并设置当前索引
     _loadItemsAndSetIndex();
+  }
+
+  Future<void> _loadLockedDomain() async {
+    final locked =
+        await _dataManager.getContainerLockedDomain(widget.tagId);
+    if (!mounted) return;
+    setState(() {
+      _lockedDomain = locked;
+      // 已锁定：新增模式下强制当前物品模块为锁定模块（不能偏离）
+      if (_mode == ItemInfoMode.add && locked != null) {
+        _itemDomain = locked;
+      }
+    });
   }
 
   Future<void> _loadLockedCategory() async {
@@ -221,6 +248,7 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
     _imagePath = item['imagePath'];
     _videoPath = item['videoPath'];
     _categoryId = item['categoryId'] as String?;
+    _itemDomain = item['domain'] as String?;
     final rawExpire = item['expireDate'];
     _expireDate = rawExpire == null ? null : DateTime.parse(rawExpire as String);
   }
@@ -339,6 +367,61 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
     );
   }
 
+  /// 容器域锁定不符的提示文案（捕获 ContainerDomainMismatch 时用）。
+  String get _domainMismatchText {
+    final locked = PresetDomains.displayName(_lockedDomain);
+    final requested = PresetDomains.displayName(_itemDomain ?? PresetDomains.storage);
+    return '此容器只能存放「$locked」模块物品，不能存入「$requested」';
+  }
+
+  /// 业务模块下拉（新增/修改模式）：选物品所属的业务模块。
+  /// 容器已锁 domain 时只显示锁定模块（不可改）；未锁定时可选全部模块。
+  Widget _buildDomainDropdown() {
+    final domainOptions = PresetDomains.allIncludingFallback
+        .where((d) => d != PresetDomains.misc)
+        .toList();
+    // misc 作为"未分域"兜底也列出
+    domainOptions.add(PresetDomains.misc);
+
+    if (_lockedDomain != null) {
+      final lockedName = PresetDomains.displayName(_lockedDomain);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _lockedDomain,
+            isExpanded: true,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            items: [
+              DropdownMenuItem(value: _lockedDomain, child: Text('已锁定：$lockedName')),
+            ],
+            onChanged: null,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '此容器属于「$lockedName」模块，取出全部物品后可重新存放其他模块',
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+        ],
+      );
+    }
+
+    return DropdownButtonFormField<String>(
+      initialValue: _itemDomain,
+      isExpanded: true,
+      decoration: const InputDecoration(border: OutlineInputBorder()),
+      hint: const Text('选择业务模块'),
+      items: domainOptions
+          .map((d) => DropdownMenuItem(
+                value: d,
+                child: Text(PresetDomains.displayName(d)),
+              ))
+          .toList(),
+      onChanged: (v) => setState(() => _itemDomain = v),
+      dropdownColor: Colors.white,
+    );
+  }
+
   /// 失效日期编辑器（新增/修改模式）：点选日期 + 清除。
   Widget _buildExpireDateEditor() {
     return Row(
@@ -444,6 +527,7 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
           videoPath: _videoPath,
           categoryId: _effectiveCategoryId,
           expireDate: _expireDate,
+          domain: _itemDomain,
         );
         print('创建物品成功');
       } else if (_mode == ItemInfoMode.edit) {
@@ -463,6 +547,7 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
             videoPath: _videoPath,
             categoryId: _effectiveCategoryId,
             expireDate: _expireDate,
+            domain: _itemDomain,
             createdAt: createdAt,
             updatedAt: DateTime.now(),
           );
@@ -498,6 +583,14 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
             content: Text(
                 '此容器只能存放「$lockedName」物品，不能存入「$requestedName」'),
           ),
+        );
+      }
+    } on ContainerDomainMismatch catch (e) {
+      // 容器业务模块不符（已锁定域且新物品 domain 不匹配）
+      if (mounted) {
+        status.value = '模块不符';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$_domainMismatchText')),
         );
       }
     } catch (e) {
@@ -599,8 +692,16 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
                             const SizedBox(height: 8),
                             _buildCategoryDropdown(),
                             const SizedBox(height: 16),
+                            // 业务模块（仅新增/修改模式）
+                            const Text('业务模块',
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            _buildDomainDropdown(),
+                            const SizedBox(height: 16),
                           ],
-                          // 物品类别（查看/取出模式：只读显示）
+                          // 物品类别 + 业务模块（查看/取出模式：只读显示）
                           if (_mode == ItemInfoMode.view ||
                               _mode == ItemInfoMode.remove) ...[
                             Row(
@@ -609,6 +710,20 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
                                     style: TextStyle(fontSize: 14)),
                                 Text(
                                   _categoryDisplayName,
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      color: Colors.blueGrey,
+                                      fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                const Text('业务模块：',
+                                    style: TextStyle(fontSize: 14)),
+                                Text(
+                                  PresetDomains.displayName(_itemDomain),
                                   style: const TextStyle(
                                       fontSize: 14,
                                       color: Colors.blueGrey,

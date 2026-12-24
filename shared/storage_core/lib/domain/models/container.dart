@@ -40,6 +40,10 @@ class DeviceIdentity {
 /// [categoryId]：该容器锁定的物品类别（如"花草"）。null = 未锁定，可存放
 /// 任意类别。锁定规则：首次存入物品后锁定为该物品类别（无类别回退"杂物"）；
 /// 容器清空（无物品）后自动解锁（置 null）。
+///
+/// [domain]：该容器锁定的业务模块（plant/storage/tool/misc，见 [PresetDomains]）。
+/// null = 未锁定，可存任意模块物品。粗粒度业务锁定：花盆容器锁 plant 域，
+/// 不能混进日常杂物。容器清空后自动解锁（置 null）。
 class Container {
   final String? id;
   final DeviceIdentity identity;
@@ -47,6 +51,7 @@ class Container {
   final String? location; // 所在位置（如"客厅沙发旁"）
   final String? coverImagePath; // 容器附图（本地文件路径）
   final String? categoryId; // 锁定的物品类别；null = 未锁定
+  final String? domain; // 锁定的业务模块；null = 未锁定
   final DateTime createdAt;
   final DateTime lastAccessAt;
 
@@ -57,6 +62,7 @@ class Container {
     this.location,
     this.coverImagePath,
     this.categoryId,
+    this.domain,
     required this.createdAt,
     required this.lastAccessAt,
   });
@@ -74,6 +80,7 @@ class Container {
       'location': location,
       'coverImagePath': coverImagePath,
       'categoryId': categoryId,
+      'domain': domain,
       'createdAt': createdAt.toIso8601String(),
       'lastAccessAt': lastAccessAt.toIso8601String(),
     };
@@ -87,6 +94,7 @@ class Container {
       location: map['location'] as String?,
       coverImagePath: map['coverImagePath'] as String?,
       categoryId: map['categoryId'] as String?,
+      domain: map['domain'] as String?,
       createdAt: DateTime.parse(map['createdAt'] as String),
       lastAccessAt: DateTime.parse(map['lastAccessAt'] as String),
     );
@@ -102,6 +110,8 @@ class Container {
     bool clearCover = false,
     String? categoryId,
     bool clearCategory = false,
+    String? domain,
+    bool clearDomain = false,
     DateTime? createdAt,
     DateTime? lastAccessAt,
   }) {
@@ -112,6 +122,7 @@ class Container {
       location: clearLocation ? null : (location ?? this.location),
       coverImagePath: clearCover ? null : (coverImagePath ?? this.coverImagePath),
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+      domain: clearDomain ? null : (domain ?? this.domain),
       createdAt: createdAt ?? this.createdAt,
       lastAccessAt: lastAccessAt ?? this.lastAccessAt,
     );

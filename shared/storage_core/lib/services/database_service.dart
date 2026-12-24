@@ -181,35 +181,6 @@ class DatabaseService {
     return _rowToItem(maps.first);
   }
 
-  Future<List<Item>> getItemsByContainerId(String containerId) async {
-    final db = await database;
-    final maps = await db.query(
-      'items',
-      where: 'containerId = ?',
-      whereArgs: [containerId],
-      orderBy: 'createdAt DESC',
-    );
-    return maps.map((m) => _rowToItem(m)).toList();
-  }
-
-  Future<List<Item>> getAllItems() async {
-    final db = await database;
-    final maps = await db.query('items', orderBy: 'updatedAt DESC');
-    return maps.map((m) => _rowToItem(m)).toList();
-  }
-
-  /// 按类别查询
-  Future<List<Item>> getItemsByCategory(String categoryId) async {
-    final db = await database;
-    final maps = await db.query(
-      'items',
-      where: 'categoryId = ?',
-      whereArgs: [categoryId],
-      orderBy: 'updatedAt DESC',
-    );
-    return maps.map((m) => _rowToItem(m)).toList();
-  }
-
   /// 按名称模糊查询
   Future<List<Item>> searchItemsByName(String keyword) async {
     final db = await database;
@@ -222,11 +193,12 @@ class DatabaseService {
     return maps.map((m) => _rowToItem(m)).toList();
   }
 
-  /// 组合查询：名称 + 类别
+  /// 组合查询：名称 + 类别 + 容器 + 激活业务模块（domain）
   Future<List<Item>> searchItems({
     String? nameLike,
     String? categoryId,
     String? containerId,
+    Set<String>? domains,
   }) async {
     final db = await database;
     final conditions = <String>[];
@@ -243,11 +215,76 @@ class DatabaseService {
       conditions.add('containerId = ?');
       args.add(containerId);
     }
+    if (domains != null && domains.isNotEmpty) {
+      // "domain IN (?, ?, ...)"；NULL 域（未分域）不匹配，符合"未启用模块不显示"语义
+      conditions.add('domain IN (${List.filled(domains.length, '?').join(', ')})');
+      args.addAll(domains);
+    }
     final where = conditions.isEmpty ? null : conditions.join(' AND ');
     final maps = await db.query(
       'items',
       where: where,
       whereArgs: args.isEmpty ? null : args,
+      orderBy: 'updatedAt DESC',
+    );
+    return maps.map((m) => _rowToItem(m)).toList();
+  }
+
+  /// 按容器列出物品（可选按激活业务模块过滤）。
+  Future<List<Item>> getItemsByContainerId(
+      String containerId, {
+    Set<String>? domains,
+  }) async {
+    final db = await database;
+    final conditions = <String>['containerId = ?'];
+    final args = <dynamic>[containerId];
+    if (domains != null && domains.isNotEmpty) {
+      conditions.add('domain IN (${List.filled(domains.length, '?').join(', ')})');
+      args.addAll(domains);
+    }
+    final maps = await db.query(
+      'items',
+      where: conditions.join(' AND '),
+      whereArgs: args,
+      orderBy: 'createdAt DESC',
+    );
+    return maps.map((m) => _rowToItem(m)).toList();
+  }
+
+  /// 按类别列出物品（可选按激活业务模块过滤）。
+  Future<List<Item>> getItemsByCategory(
+      String categoryId, {
+    Set<String>? domains,
+  }) async {
+    final db = await database;
+    final conditions = <String>['categoryId = ?'];
+    final args = <dynamic>[categoryId];
+    if (domains != null && domains.isNotEmpty) {
+      conditions.add('domain IN (${List.filled(domains.length, '?').join(', ')})');
+      args.addAll(domains);
+    }
+    final maps = await db.query(
+      'items',
+      where: conditions.join(' AND '),
+      whereArgs: args,
+      orderBy: 'updatedAt DESC',
+    );
+    return maps.map((m) => _rowToItem(m)).toList();
+  }
+
+  /// 列出所有物品（可选按激活业务模块过滤）。
+  Future<List<Item>> getAllItems({Set<String>? domains}) async {
+    final db = await database;
+    String? where;
+    List<dynamic>? whereArgs;
+    if (domains != null && domains.isNotEmpty) {
+      where = 'domain IN (${List.filled(domains.length, '?').join(', ')})';
+      whereArgs = domains.toList();
+    }
+    final maps = await db.query(
+      'items',
+      where: where,
+      whereArgs: whereArgs,
       orderBy: 'updatedAt DESC',
     );
     return maps.map((m) => _rowToItem(m)).toList();
@@ -413,6 +450,7 @@ class DatabaseService {
         'attrValues': item.attrValues.isNotEmpty
             ? jsonEncode(item.attrValues)
             : '{}',
+        'domain': item.domain,
         'expireDate': item.expireDate?.toIso8601String(),
         'createdAt': item.createdAt.toIso8601String(),
         'updatedAt': item.updatedAt.toIso8601String(),
@@ -438,6 +476,7 @@ class DatabaseService {
       remark: row['remark'] as String?,
       categoryId: row['categoryId'] as String?,
       attrValues: attrMap,
+      domain: row['domain'] as String?,
       expireDate: row['expireDate'] == null
           ? null
           : DateTime.parse(row['expireDate'] as String),

@@ -130,6 +130,7 @@ class DatabaseMigrations {
         remark TEXT,
         categoryId TEXT,
         attrValues TEXT NOT NULL DEFAULT '{}',
+        domain TEXT,
         expireDate TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL,
@@ -160,13 +161,15 @@ class DatabaseMigrations {
         !tables.contains('items') &&
         tables.contains('containers') &&
         tables.contains('categories')) {
-      // 快路径也要做容器类型回填（幂等，仅填空）
+      // 快路径也要做容器类型回填 + 域回填（幂等，仅填空）
       await backfillContainerCategories(db);
+      await backfillDomains(db);
       return;
     }
     await _migrateV1toV2(db);
-    // 迁移完成后（新库或搬完旧数据）回填容器类型
+    // 迁移完成后（新库或搬完旧数据）回填容器类型 + 域
     await backfillContainerCategories(db);
+    await backfillDomains(db);
   }
 
   /// 旧库 containers 表缺新列时 ALTER 补上（幂等、不丢数据）。
@@ -182,6 +185,9 @@ class DatabaseMigrations {
     if (!cols.contains('categoryId')) {
       await db.execute('ALTER TABLE containers ADD COLUMN categoryId TEXT');
     }
+    if (!cols.contains('domain')) {
+      await db.execute('ALTER TABLE containers ADD COLUMN domain TEXT');
+    }
   }
 
   /// 旧库 items 表缺新列时 ALTER 补上（幂等、不丢数据）。
@@ -190,6 +196,9 @@ class DatabaseMigrations {
     final cols = await _existingColumns(db, 'items');
     if (!cols.contains('expireDate')) {
       await db.execute('ALTER TABLE items ADD COLUMN expireDate TEXT');
+    }
+    if (!cols.contains('domain')) {
+      await db.execute('ALTER TABLE items ADD COLUMN domain TEXT');
     }
   }
 
@@ -223,6 +232,40 @@ class DatabaseMigrations {
           WHERE i3.containerId = containers.rawId
         )
     ''');
+  }
+
+  /// 业务模块（domain）回填：旧库没有 domain 列的数据，统一回填为 `storage`
+  /// （日常收纳），因为现有数据全部来自收纳 app。
+  /// 容器 domain 按"容器内首个物品 domain"回填，空容器保持 NULL（未锁定）。
+  /// 幂等：只在 domain IS NULL 时回填，已有值不动。
+  static Future<void> _backfillDomains(Database db) async {
+    // 1) 物品旧数据 → storage（日常收纳）
+    await db.execute(
+        "UPDATE items SET domain = 'storage' WHERE domain IS NULL");
+    // 2) 容器按首个物品的 domain 回填
+    await db.execute('''
+      UPDATE containers
+      SET domain = (
+        SELECT i.domain FROM items i
+        WHERE i.containerId = containers.rawId AND i.domain IS NOT NULL
+        ORDER BY i.createdAt ASC LIMIT 1
+      )
+      WHERE containers.domain IS NULL
+        AND EXISTS (
+          SELECT 1 FROM items i2
+          WHERE i2.containerId = containers.rawId AND i2.domain IS NOT NULL
+        )
+    ''');
+  }
+
+  /// 域回填入口（供 DatabaseService / ensureV2Schema 调用）。幂等。
+  static Future<void> backfillDomains(Database db) async {
+    final tables = await _existingTables(db);
+    if (!tables.contains('containers') || !tables.contains('items')) return;
+    final itemCols = await _existingColumns(db, 'items');
+    final contCols = await _existingColumns(db, 'containers');
+    if (!itemCols.contains('domain') || !contCols.contains('domain')) return;
+    await _backfillDomains(db);
   }
 
   /// 当前库中已存在的表名集合。
@@ -265,6 +308,7 @@ class DatabaseMigrations {
         location TEXT,
         coverImagePath TEXT,
         categoryId TEXT,
+        domain TEXT,
         createdAt TEXT NOT NULL,
         lastAccessAt TEXT NOT NULL
       )
@@ -285,6 +329,7 @@ class DatabaseMigrations {
         remark TEXT,
         categoryId TEXT,
         attrValues TEXT NOT NULL DEFAULT '{}',
+        domain TEXT,
         expireDate TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL,

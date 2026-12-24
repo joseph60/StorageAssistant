@@ -5,7 +5,15 @@ import '../services/media_service.dart';
 /// 补全依赖 Flutter 的媒体能力（拍照/选图/视频压缩/孤儿清理/存储用量）。
 ///
 /// 页面统一 `final DataManager dm = AppDataManager();` 使用。
+///
+/// [activeDomains]：本 app 启用的业务模块集合（"激活域"）。
+/// - 收纳+养花组合 app（当前）：传 `{PresetDomains.plant, PresetDomains.storage}`
+/// - 纯养花 app（未来 flavor）：传 `{PresetDomains.plant}`
+/// - 纯收纳 app：传 `{PresetDomains.storage}`
+/// 缺省 = 全部模块（不隔离，等价于旧行为）。所有"列出物品/容器"的查询自动按此过滤。
 class AppDataManager extends DataManager {
+  AppDataManager({super.activeDomains});
+
   final MediaService _media = MediaService();
 
   MediaService get mediaService => _media;

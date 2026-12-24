@@ -73,7 +73,19 @@ class ContainerRepository {
 
   Future<void> delete(String rawId) => _db.deleteContainer(rawId);
 
-  /// 锁定 / 解锁容器类型。[categoryId] 传 null 即解锁（清空后调用）。
+  /// 锁定 / 解锁容器类型（细粒度类别）。[categoryId] 传 null 即解锁。
   Future<void> setCategoryId(String rawId, String? categoryId) =>
       _db.setContainerCategory(rawId, categoryId);
+
+  /// 锁定 / 解锁容器业务模块（粗粒度 domain）。[domain] 传 null 即解锁。
+  Future<void> setDomain(String rawId, String? domain) async {
+    final c = await _db.getContainerByRawId(rawId);
+    if (c == null) return;
+    final updated = c.copyWith(
+      domain: domain,
+      clearDomain: domain == null,
+      lastAccessAt: DateTime.now(),
+    );
+    await _db.updateContainer(updated);
+  }
 }
