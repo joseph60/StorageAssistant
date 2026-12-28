@@ -1,0 +1,23 @@
+# Melos 工作区配置（monorepo 批处理：统一 pub get / analyze / test）。
+# melos 只是便利工具，非硬依赖——装不上 melos CLI 时，可手动在各目录 flutter pub get。
+# 用法：
+#   dart pub global activate melos
+#   melos bootstrap      # 对所有 workspace 包跑 pub get
+#   melos analyze        # 统一静态检查
+#   melos test           # 统一测试
+#   melos exec "flutter test" --filter="packages/*|apps/*"
+name: storage_assistant_mono
+
+packages:
+  - shared/storage_core
+  - packages/*
+  - apps/*
+
+command:
+  bootstrap:
+    environment: [flutter, dart]
+
+# 脚本（按需启用；环境装不上 melos 时忽略即可）
+scripts:
+  analyze: melos exec --filter="storage_core+plant_care+storage_daily+storage_assistant" "dart analyze --fatal-infos"
+  test: melos exec --filter="storage_assistant" "flutter test"

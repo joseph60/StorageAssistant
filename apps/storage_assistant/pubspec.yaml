@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   # 共享底座（容器/物品/类别/履历/设备识别/数据库/NFC）
   storage_core:
-    path: shared/storage_core
+    path: ../../shared/storage_core
   nfc_manager: ^3.3.0
   
   # Database

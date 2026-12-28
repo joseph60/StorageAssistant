@@ -696,7 +696,7 @@ packages:
   storage_core:
     dependency: "direct main"
     description:
-      path: "shared/storage_core"
+      path: "../../shared/storage_core"
       relative: true
     source: path
     version: "0.1.0"

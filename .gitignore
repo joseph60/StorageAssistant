@@ -13,6 +13,14 @@ migrate_working_dir/
 *.tmp
 *.cache
 
+# 各 monorepo app / package 的构建产物（路径在 apps/*/build、packages/*/.dart_tool）
+apps/*/build/
+apps/*/.dart_tool/
+apps/*/android/build/
+apps/*/android/app/build/
+packages/*/.dart_tool/
+shared/*/.dart_tool/
+
 # IntelliJ related
 *.iml
 *.ipr
