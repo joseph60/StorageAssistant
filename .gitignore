@@ -19,6 +19,7 @@ apps/*/.dart_tool/
 apps/*/android/build/
 apps/*/android/app/build/
 packages/*/.dart_tool/
+packages/*/build/
 shared/*/.dart_tool/
 
 # IntelliJ related

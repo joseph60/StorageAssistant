@@ -6,6 +6,8 @@ import '../data/app_data_manager.dart';
 import 'package:storage_core/storage_core.dart' hide Container;
 import 'package:storage_core/storage_core.dart' as domain;
 import 'package:storage_core/storage_core.dart' show PresetDomains;
+import 'package:storage_daily/storage_daily.dart';
+import 'package:plant_care/plant_care.dart';
 import '../services/media_service.dart';
 import 'item_history_page.dart';
 
@@ -466,11 +468,20 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
   /// 日期格式化为 yyyy-MM-dd。
   String _formatDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
-  /// 是否已过期（失效日期早于今天）。
+  /// 领域服务（纯逻辑，来自 packages/，可被多 app 复用）。
+  static final StorageDailyService _daily = StorageDailyService();
+  static final CareService _care = CareService();
+
+  /// 是否已过期（委托 [StorageDailyService.expiryStatus] 判定，忽略时分）。
   bool _isExpired(DateTime d) {
-    final today = DateTime(DateTime.now().year, DateTime.now().month,
-        DateTime.now().day);
-    return DateTime(d.year, d.month, d.day).isBefore(today);
+    final probe = Item(
+      containerId: widget.tagId,
+      name: '',
+      expireDate: d,
+      createdAt: d,
+      updatedAt: d,
+    );
+    return _daily.expiryStatus(probe) == ExpiryStatus.expired;
   }
 
   /// 实际保存的类别 id：未选（null）时回退到"杂物"。

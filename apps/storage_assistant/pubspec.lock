@@ -592,6 +592,13 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "7.1.0"
+  plant_care:
+    dependency: "direct main"
+    description:
+      path: "../../packages/plant_care"
+      relative: true
+    source: path
+    version: "0.1.0"
   platform:
     dependency: transitive
     description:
@@ -697,6 +704,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../../shared/storage_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  storage_daily:
+    dependency: "direct main"
+    description:
+      path: "../../packages/storage_daily"
       relative: true
     source: path
     version: "0.1.0"

@@ -12,6 +12,11 @@ dependencies:
   # 共享底座（容器/物品/类别/履历/设备识别/数据库/NFC）
   storage_core:
     path: ../../shared/storage_core
+  # 业务模块领域逻辑（纯 Dart，可被多 app 复用）
+  storage_daily:
+    path: ../../packages/storage_daily
+  plant_care:
+    path: ../../packages/plant_care
   nfc_manager: ^3.3.0
   
   # Database

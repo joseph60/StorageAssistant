@@ -1,5 +1,5 @@
 name: plant_care
-description: 养花种草模块领域逻辑（提醒、浇水/施肥动作编排等）。依赖 storage_core 底座，纯 Dart，不碰 Flutter widget。
+description: 养花种草模块领域逻辑——维护动作编排（浇水/施肥/除虫/换盆）、到期提醒判定、养护履历。依赖 storage_core，纯 Dart，不碰 Flutter widget。
 publish_to: 'none'
 version: 0.1.0
 
@@ -10,5 +10,9 @@ dependencies:
   storage_core:
     path: ../../shared/storage_core
 
-# 说明：本包当前为占位骨架（monorepo 结构成立所需），暂未含业务逻辑。
-# 将来在此实现花草养护领域逻辑（CareService、提醒、动作编排），被 apps/* 引用。
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+# 说明：本包实现花草养护领域的**纯业务逻辑**（可被任意 app 复用），
+# UI/拍照/媒体等依赖 Flutter 的能力仍留在各 app 侧。

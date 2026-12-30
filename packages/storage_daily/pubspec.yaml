@@ -1,5 +1,5 @@
 name: storage_daily
-description: 日常收纳模块领域逻辑（存/取/检索、失效日期提醒等）。依赖 storage_core 底座，纯 Dart，不碰 Flutter widget。
+description: 日常收纳模块领域逻辑——物品检索/失效日判定/跨容器移动编排。依赖 storage_core，纯 Dart，不碰 Flutter widget。
 publish_to: 'none'
 version: 0.1.0
 
@@ -10,5 +10,9 @@ dependencies:
   storage_core:
     path: ../../shared/storage_core
 
-# 说明：本包当前为占位骨架（monorepo 结构成立所需），暂未含业务逻辑。
-# 将来在此实现日常收纳领域逻辑，被 apps/* 引用。
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+# 说明：本包实现日常收纳领域的**纯业务逻辑**（可被任意 app 复用），
+# UI/拍照/媒体等依赖 Flutter 的能力仍留在各 app 侧。
