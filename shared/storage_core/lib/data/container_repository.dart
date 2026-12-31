@@ -40,7 +40,8 @@ class ContainerRepository {
   Future<Container?> getByRawId(String rawId) =>
       _db.getContainerByRawId(rawId);
 
-  Future<List<Container>> getAll() => _db.getAllContainers();
+  Future<List<Container>> getAll({Set<String>? domains}) =>
+      _db.getAllContainers(domains: domains);
 
   Future<void> rename(String rawId, String newName) async {
     final c = await _db.getContainerByRawId(rawId);

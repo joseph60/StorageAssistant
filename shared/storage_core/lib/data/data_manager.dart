@@ -106,7 +106,8 @@ class DataManager {
   Future<Container?> getContainerByRawId(String rawId) =>
       _containerRepo.getByRawId(rawId);
 
-  Future<List<Container>> getAllContainers() => _containerRepo.getAll();
+  Future<List<Container>> getAllContainers() =>
+      _containerRepo.getAll(domains: _activeDomains);
 
   Future<void> updateContainerName(String rawId, String name) =>
       _containerRepo.rename(rawId, name);
@@ -311,7 +312,8 @@ class DataManager {
       _containerRepo.getByRawId(tagId);
 
   /// 原 getAllTags → getAllContainers
-  Future<List<Container>> getAllTags() => _containerRepo.getAll();
+  Future<List<Container>> getAllTags() =>
+      _containerRepo.getAll(domains: _activeDomains);
 
   /// 原 deleteTag → deleteContainer
   Future<void> deleteTag(String tagId) => _containerRepo.delete(tagId);

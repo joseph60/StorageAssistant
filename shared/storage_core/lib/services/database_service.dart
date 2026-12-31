@@ -155,10 +155,22 @@ class DatabaseService {
     return Container.fromMap(maps.first);
   }
 
-  Future<List<Container>> getAllContainers() async {
+  Future<List<Container>> getAllContainers({Set<String>? domains}) async {
     final db = await database;
-    final maps =
-        await db.query('containers', orderBy: 'lastAccessAt DESC');
+    String? where;
+    List<dynamic>? whereArgs;
+    if (domains != null && domains.isNotEmpty) {
+      // 已锁定模块的容器按激活域过滤；未锁定（空容器）仍可见（可用于任意模块）
+      final placeholders = List.filled(domains.length, '?').join(', ');
+      where = 'domain IS NULL OR domain IN ($placeholders)';
+      whereArgs = domains.toList();
+    }
+    final maps = await db.query(
+      'containers',
+      where: where,
+      whereArgs: whereArgs,
+      orderBy: 'lastAccessAt DESC',
+    );
     return maps.map((m) => Container.fromMap(m)).toList();
   }
 
