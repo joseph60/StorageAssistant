@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// 物品履历事件（append-only）：记录对物品的所有操作。
 enum ItemEventType { create, edit, delete, rename, move }
 
@@ -26,11 +28,28 @@ class CareActivity {
         'performedAt': performedAt.toIso8601String(),
       };
 
+  /// 把参数值编码成 JSON（写 `care_activities.paramValuesJson` 用）。
+  static String encodeParamValues(Map<String, dynamic> paramValues) =>
+      jsonEncode(paramValues);
+
+  /// 从 JSON 解码参数值；脏数据 / 空串容错为 `{}`。
+  static Map<String, dynamic> decodeParamValues(String? json) {
+    if (json == null || json.isEmpty || json == '{}') return {};
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return {};
+  }
+
   static CareActivity fromMap(Map<String, dynamic> map) => CareActivity(
         id: map['id'] as String?,
         itemId: map['itemId'] as String,
         actionId: map['actionId'] as String,
-        paramValues: (map['paramValues'] as Map<String, dynamic>?) ?? {},
+        // 兼容两种来源：内存 map（paramValues）与 DB 行（paramValuesJson 字符串）
+        paramValues: map['paramValues'] is Map
+            ? Map<String, dynamic>.from(map['paramValues'] as Map)
+            : decodeParamValues(map['paramValuesJson'] as String?),
         performedAt: DateTime.parse(map['performedAt'] as String),
       );
 }

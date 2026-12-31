@@ -71,5 +71,31 @@ void main() {
       final restored = CareActivity.fromMap(a.toMap());
       expect(restored.paramValues, isEmpty);
     });
+
+    test('encodeParamValues / decodeParamValues roundtrip', () {
+      const values = {'pf_fert_type': '液肥', 'pf_amount': '50'};
+      final json = CareActivity.encodeParamValues(values);
+      expect(json, isNotEmpty);
+      expect(CareActivity.decodeParamValues(json), values);
+      // 空串 / 脏数据容错
+      expect(CareActivity.decodeParamValues(null), isEmpty);
+      expect(CareActivity.decodeParamValues(''), isEmpty);
+      expect(CareActivity.decodeParamValues('{}'), isEmpty);
+      expect(CareActivity.decodeParamValues('not-json'), isEmpty);
+    });
+
+    test('fromMap accepts DB row shape (paramValuesJson)', () {
+      final row = {
+        'id': 'ca-2',
+        'itemId': 'item-1',
+        'actionId': 'ta_maintain',
+        'paramValuesJson': '{"tm_method":"上油"}',
+        'performedAt': '2026-12-31T10:00:00.000',
+      };
+      final restored = CareActivity.fromMap(row);
+      expect(restored.id, 'ca-2');
+      expect(restored.actionId, 'ta_maintain');
+      expect(restored.paramValues['tm_method'], '上油');
+    });
   });
 }

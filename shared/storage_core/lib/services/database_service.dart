@@ -84,6 +84,21 @@ class DatabaseService {
         }
       }
     }
+
+    // 预置工具动作（同上，幂等）
+    final toolRow =
+        await db.query('categories', where: "id = ?", whereArgs: [PresetCategories.CAT_TOOL_ID]);
+    if (toolRow.isNotEmpty) {
+      final toolCount =
+          await db.query('category_actions', where: "categoryId = ?",
+              whereArgs: [PresetCategories.CAT_TOOL_ID]);
+      if (toolCount.isEmpty) {
+        for (final a in PresetCategories.toolActions()) {
+          await db.insert('category_actions', a,
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      }
+    }
   }
 
   // ── Container ──────────────────────────────────────────────────────────────
@@ -404,10 +419,13 @@ class DatabaseService {
 
   Future<int> insertCareActivity(CareActivity a) async {
     final db = await database;
+    // 表列是 paramValuesJson（JSON 串），toMap() 里的 paramValues 键不能直接写库
+    final row = a.toMap()
+      ..remove('paramValues')
+      ..['paramValuesJson'] = CareActivity.encodeParamValues(a.paramValues);
     return db.insert(
       'care_activities',
-      a.toMap()..['paramValuesJson'] =
-          a.paramValues.toString(), // 简化；实际用 jsonEncode
+      row,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }

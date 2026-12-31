@@ -4,8 +4,6 @@
 /// 不碰 Flutter widget / 相机 / 媒体，可被任意 app（收纳组合版 / 独立养花版）复用。
 library plant_care;
 
-import 'dart:convert';
-
 import 'package:storage_core/storage_core.dart';
 
 /// 养护领域服务：基于 [Category.actions]（如 浇水/施肥/除虫/换盆）的
@@ -74,10 +72,10 @@ class CareService {
   }
 
   /// 把一次维护活动的参数值编码为 JSON（供写入 `care_activities.paramValuesJson`）。
-  /// [storage_core] 的 [DatabaseService.insertCareActivity] 当前用 `Map.toString()`
-  /// 简化存储，此处提供标准 jsonEncode 版本，P2 启用时切换。
+  /// 委托 core 的 [CareActivity.encodeParamValues]——编码逻辑下沉到 storage_core，
+  /// 避免 core 反向依赖本包（依赖方向 apps → packages → storage_core 不可逆）。
   String encodeParamValues(Map<String, dynamic> paramValues) =>
-      jsonEncode(paramValues);
+      CareActivity.encodeParamValues(paramValues);
 
   /// 下次应执行日期（上次执行 + 周期）。[action.reminderIntervalDays] 为 null 时返回 null。
   DateTime? nextDueDate(Action action, DateTime lastPerformedAt) {

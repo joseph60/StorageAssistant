@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:nfc_manager/nfc_manager.dart';
+import 'package:uuid/uuid.dart';
 import '../domain/models/container.dart';
 import '../domain/models/item.dart';
 import '../domain/models/item_event.dart';
@@ -58,6 +59,7 @@ class DataManager {
   final DatabaseService _db = DatabaseService();
   final NfcService _nfc = NfcService();
   final Set<String>? _activeDomains; // null = 全部模块
+  final Uuid _uuid = const Uuid();
 
   late final ContainerRepository _containerRepo;
   late final ItemRepository _itemRepo;
@@ -257,6 +259,33 @@ class DataManager {
 
   Future<List<ItemEvent>> getItemHistory(String itemId) =>
       _itemRepo.getHistory(itemId);
+
+  // ── 维护活动（care_activities，P2 启用）───────────────────────────────────
+
+  /// 记录一次维护活动（如「浇水」「保养」）。[paramValues] 的 key 为
+  /// `Action.params` 里的 ParamField.id。返回写入的记录。
+  ///
+  /// 落库为 `care_activities` 一行，paramValues 以 JSON 存入 paramValuesJson。
+  Future<CareActivity> recordCareActivity({
+    required String itemId,
+    required String actionId,
+    Map<String, dynamic> paramValues = const {},
+    DateTime? performedAt,
+  }) async {
+    final activity = CareActivity(
+      id: _uuid.v4(),
+      itemId: itemId,
+      actionId: actionId,
+      paramValues: paramValues,
+      performedAt: performedAt ?? DateTime.now(),
+    );
+    await _db.insertCareActivity(activity);
+    return activity;
+  }
+
+  /// 某物品的维护活动（按 performedAt 倒序）。
+  Future<List<CareActivity>> getCareActivities(String itemId) =>
+      _db.getCareActivities(itemId);
 
   // ── 媒体路径（供 app 侧清理孤儿文件）────────────────────────────────────
 

@@ -406,6 +406,7 @@ class DatabaseMigrations {
 class PresetCategories {
   static const String CAT_PLANT_ID = 'preset_plant';
   static const String CAT_MISC_ID = 'preset_misc';
+  static const String CAT_TOOL_ID = 'preset_tool';
 
   static List<Map<String, dynamic>> toMaps() {
     final now = DateTime.now().toIso8601String();
@@ -424,6 +425,14 @@ class PresetCategories {
         'name': '杂物',
         'isBuiltin': 1,
         'hasActions': 0,
+        'createdAt': now,
+      },
+      // 工具（维护类，含保养/换刃/更换动作）
+      {
+        'id': CAT_TOOL_ID,
+        'name': '工具',
+        'isBuiltin': 1,
+        'hasActions': 1,
         'createdAt': now,
       },
     ];
@@ -495,6 +504,61 @@ class PresetCategories {
       'categoryId': CAT_PLANT_ID,
       'name': '换盆',
       'reminderIntervalDays': 180,
+      'paramsJson': jsonEncode([]),
+      'sortOrder': order++,
+    });
+
+    return actions;
+  }
+
+  /// 工具类预置维护动作（保养 / 换刃 / 更换）。
+  static List<Map<String, dynamic>> toolActions() {
+    final actions = <Map<String, dynamic>>[];
+    int order = 0;
+
+    // 保养（有参数：部位 + 方式）
+    actions.add({
+      'id': 'ta_maintain',
+      'categoryId': CAT_TOOL_ID,
+      'name': '保养',
+      'reminderIntervalDays': 90,
+      'paramsJson': jsonEncode([
+        {
+          'id': 'tm_part',
+          'name': '部位',
+          'type': 'text',
+          'options': <String>[],
+          'unit': null,
+          'required': false,
+        },
+        {
+          'id': 'tm_method',
+          'name': '方式',
+          'type': 'select',
+          'options': ['上油', '打磨', '更换配件', '除锈'],
+          'unit': null,
+          'required': true,
+        },
+      ]),
+      'sortOrder': order++,
+    });
+
+    // 换刃（周期 365 天）
+    actions.add({
+      'id': 'ta_blade',
+      'categoryId': CAT_TOOL_ID,
+      'name': '换刃',
+      'reminderIntervalDays': 365,
+      'paramsJson': jsonEncode([]),
+      'sortOrder': order++,
+    });
+
+    // 更换（周期 730 天，12 个月为半年? 这里 730≈2 年；用 730 表示 2 年整检）
+    actions.add({
+      'id': 'ta_replace',
+      'categoryId': CAT_TOOL_ID,
+      'name': '更换',
+      'reminderIntervalDays': 730,
       'paramsJson': jsonEncode([]),
       'sortOrder': order++,
     });
