@@ -103,5 +103,38 @@ void main() {
       final item = _item(domain: PresetDomains.plant, categoryId: 'preset_plant');
       expect(svc.validateMove(item, _container(), _container()), isNull);
     });
+
+    test('item with no domain falls back to misc, blocked by storage-locked target',
+        () {
+      final svc = StorageDailyService();
+      // item.domain=null → parse→misc；目标锁 storage 域 → misc≠storage 被拦
+      final item = _item(domain: null, categoryId: 'preset_misc');
+      final to = _container(domain: PresetDomains.storage);
+      expect(svc.validateMove(item, _container(), to), contains('模块'));
+    });
+
+    test('storage-locked container rejects plant item via domain', () {
+      final svc = StorageDailyService();
+      final item = _item(domain: PresetDomains.plant);
+      final to = _container(domain: PresetDomains.storage);
+      expect(svc.validateMove(item, _container(), to), contains('模块'));
+    });
+
+    test('same category+domain move passes even when source is locked', () {
+      final svc = StorageDailyService();
+      final item = _item(domain: PresetDomains.plant, categoryId: 'preset_plant');
+      final from = _container(domain: PresetDomains.plant, categoryId: 'preset_plant');
+      final to = _container(domain: PresetDomains.plant, categoryId: 'preset_plant');
+      expect(svc.validateMove(item, from, to), isNull);
+    });
+
+    test('target lock checked, not source lock', () {
+      final svc = StorageDailyService();
+      // source 容器锁 plant，但目标未锁 → 不受 source 限制，只看目标
+      final item = _item(domain: PresetDomains.plant, categoryId: 'preset_plant');
+      final from = _container(domain: PresetDomains.plant, categoryId: 'preset_plant');
+      final to = _container(); // 目标未锁定
+      expect(svc.validateMove(item, from, to), isNull);
+    });
   });
 }

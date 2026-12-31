@@ -257,6 +257,75 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
 
   void _onCancel() => Navigator.pop(context, null);
 
+  /// 移动物品到另一容器：先选目标容器，经 [StorageDailyService.validateMove]
+  /// 纯函数校验（目标容器 categoryId + domain 双层锁定），通过才调 core 的
+  /// moveItem（记 move 事件 + 改 containerId）。
+  Future<void> _showMoveDialog() async {
+    final itemId = _currentItemData?['id'] as String?;
+    if (itemId == null) return;
+
+    // 目标容器列表（排除当前容器）
+    final containers = await _dataManager.getAllContainers();
+    final targets =
+        containers.where((c) => c.rawId != widget.tagId).toList();
+    if (!mounted) return;
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('没有其他可移入的容器，请先创建新容器')),
+      );
+      return;
+    }
+
+    final picked = await showDialog<domain.Container>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('移入哪个容器？'),
+        content: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final c in targets)
+              ListTile(
+                title: Text(c.name),
+                subtitle: (c.location ?? '').isNotEmpty
+                    ? Text(c.location!)
+                    : null,
+                onTap: () => Navigator.pop(context, c),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+
+    // 纯函数校验（domain + categoryId 双层锁定）
+    final from = await _dataManager.getContainerByRawId(widget.tagId);
+    final item = await _dataManager.getItem(itemId);
+    if (from == null || item == null) return;
+    final reason = _daily.validateMove(item, from, picked);
+    if (reason != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('无法移动：$reason')),
+        );
+      }
+      return;
+    }
+
+    await _dataManager.moveItem(itemId, widget.tagId, picked.rawId);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已移入「${picked.name}」')),
+      );
+      Navigator.pop(context, true); // 回到容器列表刷新
+    }
+  }
+
   void _onDelete() async {
     if (_isOperating) return;
     String? itemId;
@@ -1036,6 +1105,22 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
                       ],
                       if (_mode == ItemInfoMode.view ||
                           _mode == ItemInfoMode.remove) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _isOperating ? null : _showMoveDialog,
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              backgroundColor: Colors.orange,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: Colors.grey.shade300,
+                              disabledForegroundColor: Colors.grey.shade600,
+                            ),
+                            icon: const Icon(Icons.swap_horiz, size: 18),
+                            label: const Text('移动',
+                                style: TextStyle(fontSize: 14)),
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: ElevatedButton.icon(
