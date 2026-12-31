@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../data/app_data_manager.dart';
+import '../config/app_modules.dart';
 import 'home_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -300,10 +301,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 _buildSection(
                   title: '关于',
                   children: [
-                    const ListTile(
-                      leading: Icon(Icons.info),
-                      title: Text('收纳小助手'),
-                      subtitle: Text('版本 1.0.0'),
+                    ListTile(
+                      leading: const Icon(Icons.info),
+                      title: Text(AppModules.appName),
+                      subtitle: const Text('版本 1.0.0'),
                     ),
                   ],
                 ),

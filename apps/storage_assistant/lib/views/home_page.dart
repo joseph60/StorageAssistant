@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 import 'dart:io';
 import 'package:storage_core/storage_core.dart' hide Container;
 import '../data/app_data_manager.dart';
+import '../config/app_modules.dart';
 import 'item_info_page.dart';
 import 'settings_page.dart';
 import 'container_list_page.dart';
@@ -351,7 +352,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_currentTagName ?? '收纳小助手'),
+        title: Text(_currentTagName ?? AppModules.appName),
         centerTitle: true,
         actions: [
           IconButton(

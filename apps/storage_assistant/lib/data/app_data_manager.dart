@@ -1,4 +1,5 @@
 import 'package:storage_core/storage_core.dart' show DataManager;
+import '../config/app_modules.dart';
 import '../services/media_service.dart';
 
 /// app 侧数据门面：在 storage_core 的 [DataManager]（NFC/容器/物品/类别/备份）之上，
@@ -6,13 +7,12 @@ import '../services/media_service.dart';
 ///
 /// 页面统一 `final DataManager dm = AppDataManager();` 使用。
 ///
-/// [activeDomains]：本 app 启用的业务模块集合（"激活域"）。
-/// - 收纳+养花组合 app（当前）：传 `{PresetDomains.plant, PresetDomains.storage}`
-/// - 纯养花 app（未来 flavor）：传 `{PresetDomains.plant}`
-/// - 纯收纳 app：传 `{PresetDomains.storage}`
-/// 缺省 = 全部模块（不隔离，等价于旧行为）。所有"列出物品/容器"的查询自动按此过滤。
+/// [activeDomains] 缺省取自编译期配置 [AppModules.activeDomains]
+/// （`--dart-define=MODULES=plant,storage`）；未指定 = 全部模块（不隔离）。
+/// 所有"列出物品/容器"的查询自动按此过滤。
 class AppDataManager extends DataManager {
-  AppDataManager({super.activeDomains});
+  AppDataManager({Set<String>? activeDomains})
+      : super(activeDomains: activeDomains ?? AppModules.activeDomains);
 
   final MediaService _media = MediaService();
 

@@ -8,6 +8,7 @@ import 'package:storage_core/storage_core.dart' as domain;
 import 'package:storage_core/storage_core.dart' show PresetDomains;
 import 'package:storage_daily/storage_daily.dart';
 import 'package:plant_care/plant_care.dart';
+import '../config/app_modules.dart';
 import '../services/media_service.dart';
 import 'item_history_page.dart';
 
@@ -84,9 +85,11 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
     _categoryId =
         (widget.itemData?['categoryId'] as String?) ?? widget.categoryId;
 
-    // 初始化业务模块（domain）：优先当前物品，否则传入的，无则默认 storage
-    _itemDomain =
-        (widget.itemData?['domain'] as String?) ?? widget.domain;
+    // 初始化业务模块（domain）：优先当前物品，否则传入的；
+    // 新增模式下若都没有，默认取当前构建启用的第一个模块（AppModules.defaultDomain）
+    _itemDomain = (widget.itemData?['domain'] as String?) ??
+        widget.domain ??
+        (_mode == ItemInfoMode.add ? AppModules.defaultDomain : null);
 
     // 加载类别列表（供下拉选择）
     _loadCategories();
@@ -446,13 +449,11 @@ class _ItemInfoPageState extends State<ItemInfoPage> {
   }
 
   /// 业务模块下拉（新增/修改模式）：选物品所属的业务模块。
-  /// 容器已锁 domain 时只显示锁定模块（不可改）；未锁定时可选全部模块。
+  /// 容器已锁 domain 时只显示锁定模块（不可改）；未锁定时只列**当前构建启用的模块**
+  /// （[AppModules.enabled]，由 `--dart-define=MODULES=...` 决定）+ 未分域兜底。
   Widget _buildDomainDropdown() {
-    final domainOptions = PresetDomains.allIncludingFallback
-        .where((d) => d != PresetDomains.misc)
-        .toList();
-    // misc 作为"未分域"兜底也列出
-    domainOptions.add(PresetDomains.misc);
+    // 当前构建启用的模块（按固定顺序）+ misc 作为"未分域"兜底
+    final domainOptions = [...AppModules.enabled, PresetDomains.misc];
 
     if (_lockedDomain != null) {
       final lockedName = PresetDomains.displayName(_lockedDomain);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'config/app_modules.dart';
 import 'views/home_page.dart';
 import 'services/media_service.dart';
 
@@ -14,7 +15,7 @@ class StorageAssistantApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '存储小助手',
+      title: AppModules.appName,
       navigatorKey: MediaService().navigatorKey,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
